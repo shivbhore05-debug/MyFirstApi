@@ -1,18 +1,25 @@
-﻿using Microsoft.EntityFrameworkCore;
-using MyFirstApi.Data;
-using MyFirstApi.Dto;
+﻿using MyFirstApi.Dto;
 using MyFirstApi.Entities;
 using MyFirstApi.IService;
+using MyFirstApi.Repositories;
 
 namespace MyFirstApi.Services
 {
-    public class EmployeeService(AppDbContext _context) : IEmployeeService
+    public class EmployeeService : IEmployeeService
     {
+        private readonly IEmployeeRepository _employeeRepository;
+
+        public EmployeeService(IEmployeeRepository employeeRepository)
+        {
+            _employeeRepository = employeeRepository;
+        }
         public async Task<Tuple<int, List<EmployeeDto>>> GetAllEmployeeAsync()
         {
             try
             {
-                return new Tuple<int, List<EmployeeDto>>(1, await _context.Employees.AsNoTracking().Select(x => new EmployeeDto
+                var employees = await _employeeRepository.GetAllEmployeesAsync();
+
+                var employeeDtos = employees.Select(x => new EmployeeDto
                 {
                     Id = x.Id,
                     CreatedDate = x.CreatedDate,
@@ -22,12 +29,12 @@ namespace MyFirstApi.Services
                     Name = x.Name,
                     EmailAddress = x.EmailAddress,
                     Position = x.Position
-                }).ToListAsync());
+                }).ToList();
 
+                return new Tuple<int, List<EmployeeDto>>(1, employeeDtos);
             }
             catch (Exception)
             {
-
                 throw;
             }
         }
@@ -35,14 +42,14 @@ namespace MyFirstApi.Services
 
         public async Task<Tuple<int, string>> CreateEmployee(EmployeeDto employee)
         {
-            var existing = await _context.Employees.AnyAsync(x => x.EmailAddress == employee.EmailAddress);
+            var existing = await _employeeRepository.EmployeeExistsByEmailAsync(employee.EmailAddress);
 
             if (existing)
             {
                 return new Tuple<int, string>(0, "Employee Already exist With same Email Id");
             }
 
-            await _context.Employees.AddAsync(new Entities.Employee
+            var newEmployee = new Employee
             {
                 Id = Guid.NewGuid(),
                 CreatedDate = DateTime.Now,
@@ -52,9 +59,9 @@ namespace MyFirstApi.Services
                 Name = employee.Name,
                 EmailAddress = employee.EmailAddress,
                 Position = employee.Position
-            });
+            };
 
-            await _context.SaveChangesAsync();
+            await _employeeRepository.CreateEmployeeAsync(newEmployee);
 
             return new Tuple<int, string>(1, "employee Created Successfully!");
         }
@@ -67,7 +74,7 @@ namespace MyFirstApi.Services
             {
                 return new Tuple<int, string>(0, "Please fill All The Details");
             }
-            var existing = await _context.Employees.FirstOrDefaultAsync(x => x.EmailAddress == employee.EmailAddress);
+            var existing = await _employeeRepository.GetEmployeeByEmailAsync(employee.EmailAddress);
 
             if (existing == null)
             {
@@ -79,9 +86,9 @@ namespace MyFirstApi.Services
             existing.Name = string.IsNullOrWhiteSpace(employee.Name) ? existing.Name : employee.Name;
             existing.EmailAddress = string.IsNullOrWhiteSpace(employee.EmailAddress) ? existing.EmailAddress : employee.EmailAddress;
             existing.Department = string.IsNullOrWhiteSpace(employee.Department) ? existing.Department : employee.Department;
+            existing.LastModifiedDate = DateTime.Now;
 
-            _context.Employees.Update(existing);
-            await _context.SaveChangesAsync();
+            await _employeeRepository.UpdateEmployeeAsync(existing);
 
             return new Tuple<int, string>(1, "employee Updated Successfully!");
         }
@@ -89,16 +96,14 @@ namespace MyFirstApi.Services
 
         public async Task<Tuple<int, string>> DeleteEmployee(Guid id)
         {
-            var data = await _context.Employees.FirstOrDefaultAsync(x => x.Id == id);
+            var data = await _employeeRepository.GetEmployeeByIdAsync(id);
 
             if (data == null)
             {
                 return new Tuple<int, string>(0, "Employee Not Exist With This Id");
             }
 
-
-            _context.Employees.Remove(data);
-            await _context.SaveChangesAsync();
+            await _employeeRepository.DeleteEmployeeAsync(id);
 
             return new Tuple<int, string>(0, "Employee Deleted Successfully!");
         }
@@ -106,23 +111,26 @@ namespace MyFirstApi.Services
 
         public async Task<Tuple<int, EmployeeDto>> GetEmployeeById(Guid id)
         {
-            var data = await _context.Employees.AsNoTracking().Select(x => new EmployeeDto
-            {
-                Id = x.Id,
-                CreatedDate = x.CreatedDate,
-                LastModifiedDate = x.LastModifiedDate,
-                Department = x.Department,
-                DOB = x.DOB,
-                Name = x.Name,
-                EmailAddress = x.EmailAddress,
-                Position = x.Position
-            }).FirstOrDefaultAsync(x => x.Id == id);
+            var data = await _employeeRepository.GetEmployeeByIdAsync(id);
 
             if (data == null)
             {
                 return new Tuple<int, EmployeeDto>(0, null);
             }
-            return new Tuple<int, EmployeeDto>(1, data);
+
+            var employeeDto = new EmployeeDto
+            {
+                Id = data.Id,
+                CreatedDate = data.CreatedDate,
+                LastModifiedDate = data.LastModifiedDate,
+                Department = data.Department,
+                DOB = data.DOB,
+                Name = data.Name,
+                EmailAddress = data.EmailAddress,
+                Position = data.Position
+            };
+
+            return new Tuple<int, EmployeeDto>(1, employeeDto);
         }
     }
 }

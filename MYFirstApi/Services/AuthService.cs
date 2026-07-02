@@ -1,9 +1,8 @@
 ﻿using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
-using MyFirstApi.Data;
 using MyFirstApi.Dto;
 using MyFirstApi.IService;
+using MyFirstApi.Repositories;
 using MYFirstApi.Entity;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
@@ -13,10 +12,10 @@ namespace MyFirstApi.Services
 {
     public class AuthService : IAuthService
     {
-        private readonly AppDbContext _context;
-        public AuthService(AppDbContext context)
+        private readonly IUserRepository _userRepository;
+        public AuthService(IUserRepository userRepository)
         {
-            _context = context;
+            _userRepository = userRepository;
         }
 
         public async Task<Tuple<int, TokenDto>> LoginUser(UserDto dto)
@@ -30,7 +29,7 @@ namespace MyFirstApi.Services
 
                     return new Tuple<int, TokenDto>(0, tokenDto);
                 }
-                var existingUser = await _context.AccountUsers.FirstOrDefaultAsync(x => x.Email == dto.Email);
+                var existingUser = await _userRepository.GetUserByEmailAsync(dto.Email);
 
                 if (existingUser == null)
                 {
@@ -38,11 +37,6 @@ namespace MyFirstApi.Services
 
                     return new Tuple<int, TokenDto>(0, tokenDto);
                 }
-
-                //if (existingUser.Password != dto.Password)
-                //{
-                //    return new Tuple<int, string>(1, "Password Incorrect");
-                //}
 
                 var passwordHasher = new PasswordHasher<string>();
 
@@ -71,9 +65,7 @@ namespace MyFirstApi.Services
 
                     existingUser.Password = PasswordHashing(dto);
 
-                    _context.AccountUsers.Update(existingUser);
-                    _context.SaveChanges();
-
+                    await _userRepository.UpdateUserAsync(existingUser);
 
                     tokenDto.Token = token;
                     tokenDto.Message = "Login Successfull, New Hash Generated";
@@ -138,22 +130,22 @@ namespace MyFirstApi.Services
         {
             try
             {
-                var existingUser = await _context.AccountUsers.AnyAsync(x => x.Email == dto.Email);
+                var existingUser = await _userRepository.UserExistsByEmailAsync(dto.Email);
 
                 if (existingUser)
                 {
                     return new Tuple<int, string>(0, "This User is already Exist, Please Register With New User!");
                 }
 
-                _context.AccountUsers.Add(new User
+                var newUser = new User
                 {
                     Id = Guid.NewGuid(),
                     Name = dto.Name,
                     Email = dto.Email,
                     Password = PasswordHashing(dto),
-                });
+                };
 
-                await _context.SaveChangesAsync();
+                await _userRepository.CreateUserAsync(newUser);
 
                 return new Tuple<int, string>(1, "User Registered Succesffully!");
 
